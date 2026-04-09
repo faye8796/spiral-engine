@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>나선형 엔진 — Spiral Engine</title>
+<style>
+  /* ===== RESET & BASE ===== */
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html { scroll-behavior: smooth; overflow-x: hidden; }
+  body {
+    font-family: 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+    background: #050510;
+    color: #e0e0e0;
+    overflow-x: hidden;
+    line-height: 1.7;
+  }
+  ::selection { background: rgba(255, 100, 30, 0.4); color: #fff; }
+
+  /* ===== CURSOR PARTICLE CANVAS ===== */
+  #particle-canvas {
+    position: fixed; top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none; z-index: 9999;
+  }
+
+  /* ===== NAVIGATION ===== */
+  nav {
+    position: fixed; top: 0; left: 0; width: 100%;
+    z-index: 1000;
+    padding: 1.2rem 3rem;
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(5, 5, 16, 0);
+    transition: background 0.4s;
+  }
+  nav.scrolled { background: rgba(5, 5, 16, 0.92); backdrop-filter: blur(12px); }
+  .nav-logo {
+    font-size: 1.1rem; font-weight: 700;
+    color: #ff6a1e;
+    letter-spacing: 2px; text-transform: uppercase;
+  }
+  .nav-logo span { color: #39ff14; }
+  .nav-links { display: flex; gap: 2rem; list-style: none; }
+  .nav-links a {
+    color: #aaa; text-decoration: none; font-size: 0.85rem;
+    letter-spacing: 1px; text-transform: uppercase;
+    transition: color 0.3s;
+  }
+  .nav-links a:hover { color: #ff6a1e; }
+
+  /* ===== SECTION COMMON ===== */
+  section {
+    min-height: 100vh; display: flex; flex-direction: column;
+    justify-content: center; align-items: center;
+    padding: 6rem 2rem; position: relative;
+  }
+  .section-inner {
+    max-width: 1100px; width: 100%;
+    position: relative; z-index: 2;
+  }
+  .section-label {
+    font-size: 0.75rem; text-transform: uppercase;
+    letter-spacing: 4px; color: #39ff14;
+    margin-bottom: 1rem; opacity: 0.8;
+  }
+  .section-headline {
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 800; line-height: 1.2;
+    margin-bottom: 1.5rem;
+  }
+  .section-headline .accent-orange { color: #ff6a1e; }
+  .section-headline .accent-green { color: #39ff14; }
+  .section-body {
+    font-size: 1.1rem; color: #bbb; max-width: 680px;
+    line-height: 1.9;
+  }
+
+  /* ===== HERO ===== */
+  #hero {
+    min-height: 100vh;
+    justify-content: center; align-items: center;
+    text-align: center;
+    position: relative;
+  }
+  .hero-bg {
+    position: absolute; inset: 0;
+    background: url('hero_drill.png') center center / cover no-repeat;
+    filter: brightness(0.45);
+    z-index: 0;
+  }
+  .hero-overlay {
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(5,5,16,0.3) 0%, rgba(5,5,16,0.85) 85%, #050510 100%);
+    z-index: 1;
+  }
+  .hero-content { position: relative; z-index: 2; }
+  .hero-main-copy {
+    font-size: clamp(2.5rem, 7vw, 5rem);
+    font-weight: 900; color: #fff;
+    text-shadow: 0 0 60px rgba(255, 106, 30, 0.5), 0 0 120px rgba(255, 60, 0, 0.2);
+    margin-bottom: 1.5rem;
+    animation: heroFadeUp 1.2s ease-out;
+  }
+  .hero-main-copy .drill-text {
+    color: #ff6a1e;
+    display: inline-block;
+    animation: spiralPulse 3s ease-in-out infinite;
+  }
+  .hero-sub {
+    font-size: clamp(1rem, 2.5vw, 1.4rem);
+    color: rgba(255,255,255,0.65);
+    font-weight: 300;
+    animation: heroFadeUp 1.2s 0.3s ease-out both;
+  }
+  .scroll-indicator {
+    position: absolute; bottom: 3rem;
+    z-index: 2;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 0.5rem;
+    animation: float 2.5s ease-in-out infinite;
+  }
+  .scroll-indicator span {
+    font-size: 0.7rem; letter-spacing: 3px;
+    text-transform: uppercase; color: rgba(255,255,255,0.3);
+  }
+  .scroll-arrow {
+    width: 20px; height: 20px;
+    border-right: 2px solid rgba(255,255,255,0.3);
+    border-bottom: 2px solid rgba(255,255,255,0.3);
+    transform: rotate(45deg);
+  }
+
+  /* ===== MICRO SECTION ===== */
+  #micro { background: #050510; }
+  .micro-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4rem; align-items: center;
+  }
+  .micro-image-wrapper {
+    position: relative; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 0 80px rgba(57, 255, 20, 0.1);
+  }
+  .micro-image-wrapper img {
+    width: 100%; display: block;
+    transition: transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  .micro-image-wrapper::after {
+    content: ''; position: absolute; inset: 0;
+    border: 1px solid rgba(57, 255, 20, 0.15);
+    border-radius: 16px; pointer-events: none;
+  }
+  .micro-image-wrapper:hover img { transform: scale(1.03) rotate(1deg); }
+
+  /* ===== NATURE SECTION ===== */
+  #nature {
+    background: linear-gradient(180deg, #050510 0%, #0a0a1a 50%, #050510 100%);
+  }
+  .nature-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4rem; align-items: center;
+  }
+  .nature-image-wrapper {
+    position: relative; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 0 80px rgba(255, 106, 30, 0.1);
+    order: 2;
+  }
+  .nature-image-wrapper img {
+    width: 100%; display: block;
+    transition: transform 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  .nature-image-wrapper::after {
+    content: ''; position: absolute; inset: 0;
+    border: 1px solid rgba(255, 106, 30, 0.15);
+    border-radius: 16px; pointer-events: none;
+  }
+  .nature-image-wrapper:hover img { transform: scale(1.03) rotate(-1deg); }
+  .nature-text { order: 1; }
+
+  /* ===== PHILOSOPHY SECTION ===== */
+  #philosophy {
+    background: radial-gradient(ellipse at center, rgba(255, 106, 30, 0.05) 0%, #050510 70%);
+    text-align: center;
+    position: relative;
+  }
+  #spiral-bg-canvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    z-index: 0; opacity: 0.4;
+  }
+  .philosophy-content { position: relative; z-index: 2; max-width: 800px; }
+  .philosophy-quote {
+    font-size: clamp(2rem, 5vw, 3.2rem);
+    font-weight: 800;
+    color: #ff6a1e;
+    margin-bottom: 2rem;
+    text-shadow: 0 0 40px rgba(255, 106, 30, 0.3);
+    line-height: 1.3;
+  }
+  .philosophy-source {
+    font-size: 1rem; color: rgba(255,255,255,0.4);
+    font-style: italic; margin-bottom: 3rem;
+  }
+  .philosophy-body {
+    font-size: 1.15rem; color: #ccc;
+    line-height: 2; margin-bottom: 2rem;
+  }
+  .philosophy-final {
+    font-size: clamp(1.3rem, 3vw, 2rem);
+    font-weight: 700; color: #39ff14;
+    text-shadow: 0 0 30px rgba(57, 255, 20, 0.3);
+    animation: spiralPulse 4s ease-in-out infinite;
+  }
+
+  /* ===== FOOTER ===== */
+  footer {
+    padding: 3rem 2rem; text-align: center;
+    border-top: 1px solid rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.25); font-size: 0.8rem;
+  }
+
+  /* ===== SCROLL REVEAL ===== */
+  .reveal {
+    opacity: 0; transform: translateY(60px);
+    transition: opacity 0.8s ease-out, transform 0.8s ease-out;
+  }
+  .reveal.visible {
+    opacity: 1; transform: translateY(0);
+  }
+  .reveal-rotate {
+    opacity: 0; transform: rotate(-15deg) scale(0.85);
+    transition: opacity 1s ease-out, transform 1s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
+  .reveal-rotate.visible {
+    opacity: 1; transform: rotate(0deg) scale(1);
+  }
+
+  /* ===== DIVIDER ===== */
+  .spiral-divider {
+    width: 60px; height: 60px; margin: 0 auto 2rem;
+    position: relative;
+  }
+  .spiral-divider::before {
+    content: ''; position: absolute; inset: 0;
+    border: 3px solid transparent;
+    border-top-color: #ff6a1e; border-right-color: #39ff14;
+    border-radius: 50%;
+    animation: spin 3s linear infinite;
+  }
+
+  /* ===== ANIMATIONS ===== */
+  @keyframes heroFadeUp {
+    from { opacity: 0; transform: translateY(40px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes spiralPulse {
+    0%, 100% { text-shadow: 0 0 20px rgba(255, 106, 30, 0.4); }
+    50% { text-shadow: 0 0 60px rgba(255, 106, 30, 0.8), 0 0 100px rgba(255, 60, 0, 0.3); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(10px); }
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 768px) {
+    .micro-layout, .nature-layout {
+      grid-template-columns: 1fr; gap: 2rem;
+    }
+    .nature-image-wrapper { order: 0; }
+    .nature-text { order: 1; }
+    nav { padding: 1rem 1.5rem; }
+    .nav-links { display: none; }
+    section { padding: 4rem 1.5rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Cursor Particle Canvas -->
+<canvas id="particle-canvas"></canvas>
+
+<!-- Navigation -->
+<nav id="main-nav">
+  <div class="nav-logo">SPIRAL<span>ENGINE</span></div>
+  <ul class="nav-links">
+    <li><a href="#hero">Home</a></li>
+    <li><a href="#micro">Micro</a></li>
+    <li><a href="#nature">Nature</a></li>
+    <li><a href="#philosophy">Philosophy</a></li>
+  </ul>
+</nav>
+
+<!-- ==================== HERO ==================== -->
+<section id="hero">
+  <div class="hero-bg"></div>
+  <div class="hero-overlay"></div>
+  <div class="hero-content">
+    <h1 class="hero-main-copy">
+      내 <span class="drill-text">드릴</span>은<br>미래를 뚫을 드릴이다.
+    </h1>
+    <p class="hero-sub">당신의 영혼에 새겨진 나선형 엔진에 대하여.</p>
+  </div>
+  <div class="scroll-indicator">
+    <span>Scroll</span>
+    <div class="scroll-arrow"></div>
+  </div>
+</section>
+
+<!-- ==================== MICRO WORLD ==================== -->
+<section id="micro">
+  <div class="section-inner">
+    <div class="micro-layout">
+      <div class="micro-text">
+        <div class="section-label reveal">Section 02 — The Micro World</div>
+        <h2 class="section-headline reveal">
+          정자는 <span class="accent-green">'헤엄'</span>치지 않는다,<br>
+          <span class="accent-orange">'굴착'</span>한다.
+        </h2>
+        <p class="section-body reveal">
+          2020년, 브리스톨 대학교의 연구팀은 3D 초고속 촬영 기술을 통해 놀라운 사실을 밝혀냈습니다.
+          정자는 우리가 오랫동안 믿어왔던 것처럼 꼬리를 좌우로 흔들며 헤엄치는 것이 아니었습니다.
+        </p>
+        <p class="section-body reveal" style="margin-top: 1rem;">
+          정자의 꼬리는 비대칭적으로만 움직일 수 있습니다. 만약 정말로 그냥 흔들기만 했다면, 정자는 한쪽으로만 빙빙 돌았을 것입니다.
+          하지만 정자는 이 한계를 극복하기 위해 <strong style="color: #39ff14;">몸 전체를 드릴처럼 회전</strong>시킵니다.
+          비대칭의 운명을 나선의 힘으로 뚫고 나가는 것 — 이것이 생명의 시작에 내장된 나선력입니다.
+        </p>
+      </div>
+      <div class="micro-image-wrapper reveal-rotate">
+        <img src="micro_sperm.png" alt="정자의 나선형 회전 운동 3D 일러스트">
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== NATURE'S ENGINEERING ==================== -->
+<section id="nature">
+  <div class="section-inner">
+    <div class="nature-layout">
+      <div class="nature-text">
+        <div class="section-label reveal">Section 03 — Nature's Engineering</div>
+        <h2 class="section-headline reveal">
+          스스로 땅을 파고드는 씨앗,<br>
+          <span class="accent-orange">Erodium.</span>
+        </h2>
+        <p class="section-body reveal">
+          자연에는 모터도, 전기도 없이 스스로 땅속으로 파고드는 존재가 있습니다.
+          쥐손이풀(Erodium)의 씨앗은 습도 변화에 따라 꼬리가 태엽처럼 감기고 풀리기를 반복하며,
+          이 나선 운동만으로 단단한 흙 속으로 자신을 밀어 넣습니다.
+        </p>
+        <p class="section-body reveal" style="margin-top: 1rem;">
+          동력원도 없이 오직 <strong style="color: #ff6a1e;">나선의 기하학</strong>만으로 굴착하는 이 씨앗은,
+          자연이 설계한 완벽한 자가 굴착 기계입니다.
+          수백만 년의 진화가 도달한 결론도 결국 — 나선이었습니다.
+        </p>
+      </div>
+      <div class="nature-image-wrapper reveal-rotate">
+        <img src="nature_erodium.png" alt="Erodium 씨앗의 나선형 꼬리 매크로 사진">
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== PHILOSOPHY ==================== -->
+<section id="philosophy">
+  <canvas id="spiral-bg-canvas"></canvas>
+  <div class="philosophy-content">
+    <div class="spiral-divider reveal"></div>
+    <div class="section-label reveal" style="text-align: center;">Section 04 — The Philosophy</div>
+    <blockquote class="philosophy-quote reveal">
+      「이것이 나선력인가......<br>굉장하잖아.」
+    </blockquote>
+    <p class="philosophy-source reveal">
+      "한 바퀴 돌리면 아주 조금이지만 앞으로 나아가지.<br>
+      그것이 드릴이라고!"<br>
+      — 천원돌파 그렌라간 中
+    </p>
+    <p class="philosophy-body reveal">
+      미시 세계의 정자는 나선으로 생명을 시작하고,<br>
+      자연의 씨앗은 나선으로 대지에 뿌리를 내립니다.<br>
+      은하는 나선으로 별을 품고, DNA는 이중 나선으로 생명의 설계도를 기록합니다.
+    </p>
+    <p class="philosophy-body reveal">
+      우리는 태어날 때부터<br>
+      <strong style="color: #ff6a1e;">뚫고 나가는 법</strong>을 배운 승리자들의 후예입니다.
+    </p>
+    <p class="philosophy-final reveal">
+      당신의 드릴(의지)로, 미래를 뚫으세요.
+    </p>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer>
+  <p>SPIRAL ENGINE &copy; 2026 — Row, row, fight the power.</p>
+</footer>
+
+<script>
+// ===== 1. NAVIGATION SCROLL EFFECT =====
+const nav = document.getElementById('main-nav');
+window.addEventListener('scroll', () => {
+  nav.classList.toggle('scrolled', window.scrollY > 80);
+});
+
+// ===== 2. SCROLL REVEAL =====
+const revealElements = document.querySelectorAll('.reveal, .reveal-rotate');
+const revealObserver = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      entry.target.classList.add('visible');
+    }
+  });
+}, { threshold: 0.15, rootMargin: '0px 0px -50px 0px' });
+revealElements.forEach(el => revealObserver.observe(el));
+
+// ===== 3. CURSOR SPIRAL PARTICLES =====
+const particleCanvas = document.getElementById('particle-canvas');
+const pCtx = particleCanvas.getContext('2d');
+let particles = [];
+let mouseX = -100, mouseY = -100;
+
+function resizeParticleCanvas() {
+  particleCanvas.width = window.innerWidth;
+  particleCanvas.height = window.innerHeight;
+}
+resizeParticleCanvas();
+window.addEventListener('resize', resizeParticleCanvas);
+
+document.addEventListener('mousemove', (e) => {
+  mouseX = e.clientX;
+  mouseY = e.clientY;
+  for (let i = 0; i < 2; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = Math.random() * 2 + 1;
+    particles.push({
+      x: mouseX,
+      y: mouseY,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      life: 1,
+      decay: Math.random() * 0.02 + 0.015,
+      size: Math.random() * 3 + 1,
+      color: Math.random() > 0.5 ? '#ff6a1e' : '#39ff14',
+      angle: angle,
+      angularVel: (Math.random() - 0.5) * 0.15
+    });
+  }
+});
+
+function animateParticles() {
+  pCtx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
+  particles = particles.filter(p => p.life > 0);
+  particles.forEach(p => {
+    p.angle += p.angularVel;
+    p.x += Math.cos(p.angle) * 1.5 + p.vx * 0.3;
+    p.y += Math.sin(p.angle) * 1.5 + p.vy * 0.3;
+    p.life -= p.decay;
+    pCtx.save();
+    pCtx.globalAlpha = p.life * 0.7;
+    pCtx.fillStyle = p.color;
+    pCtx.shadowBlur = 12;
+    pCtx.shadowColor = p.color;
+    pCtx.beginPath();
+    pCtx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+    pCtx.fill();
+    pCtx.restore();
+  });
+  if (particles.length > 300) particles.splice(0, particles.length - 300);
+  requestAnimationFrame(animateParticles);
+}
+animateParticles();
+
+// ===== 4. PHILOSOPHY SPIRAL BACKGROUND =====
+const spiralCanvas = document.getElementById('spiral-bg-canvas');
+const sCtx = spiralCanvas.getContext('2d');
+let spiralTime = 0;
+
+function resizeSpiralCanvas() {
+  const section = document.getElementById('philosophy');
+  spiralCanvas.width = section.offsetWidth;
+  spiralCanvas.height = section.offsetHeight;
+}
+resizeSpiralCanvas();
+window.addEventListener('resize', resizeSpiralCanvas);
+
+function drawSpiralBg() {
+  sCtx.clearRect(0, 0, spiralCanvas.width, spiralCanvas.height);
+  const cx = spiralCanvas.width / 2;
+  const cy = spiralCanvas.height / 2;
+  const maxRadius = Math.min(cx, cy) * 0.85;
+
+  // Draw multiple spiral arms
+  for (let arm = 0; arm < 3; arm++) {
+    const armOffset = (arm / 3) * Math.PI * 2;
+    sCtx.beginPath();
+    for (let i = 0; i < 600; i++) {
+      const t = i / 600;
+      const angle = t * Math.PI * 8 + spiralTime * 0.5 + armOffset;
+      const radius = t * maxRadius;
+      const x = cx + Math.cos(angle) * radius;
+      const y = cy + Math.sin(angle) * radius;
+      if (i === 0) sCtx.moveTo(x, y);
+      else sCtx.lineTo(x, y);
+    }
+    const gradient = sCtx.createRadialGradient(cx, cy, 0, cx, cy, maxRadius);
+    gradient.addColorStop(0, 'rgba(255, 106, 30, 0.3)');
+    gradient.addColorStop(0.5, 'rgba(57, 255, 20, 0.15)');
+    gradient.addColorStop(1, 'rgba(255, 106, 30, 0.02)');
+    sCtx.strokeStyle = gradient;
+    sCtx.lineWidth = 1.5;
+    sCtx.stroke();
+  }
+
+  // Floating particles along spirals
+  for (let i = 0; i < 40; i++) {
+    const t = (i / 40 + spiralTime * 0.03) % 1;
+    const angle = t * Math.PI * 8 + spiralTime * 0.5;
+    const radius = t * maxRadius;
+    const x = cx + Math.cos(angle) * radius;
+    const y = cy + Math.sin(angle) * radius;
+    const alpha = (1 - t) * 0.6;
+    sCtx.beginPath();
+    sCtx.arc(x, y, 2 + t * 3, 0, Math.PI * 2);
+    sCtx.fillStyle = `rgba(255, 106, 30, ${alpha})`;
+    sCtx.shadowBlur = 10;
+    sCtx.shadowColor = '#ff6a1e';
+    sCtx.fill();
+    sCtx.shadowBlur = 0;
+  }
+
+  spiralTime += 0.008;
+  requestAnimationFrame(drawSpiralBg);
+}
+drawSpiralBg();
+
+// ===== 5. PARALLAX SUBTLE EFFECT =====
+window.addEventListener('scroll', () => {
+  const scrollY = window.scrollY;
+  const heroBg = document.querySelector('.hero-bg');
+  if (heroBg) {
+    heroBg.style.transform = `translateY(${scrollY * 0.3}px)`;
+  }
+});
+</script>
+</body>
+</html>
